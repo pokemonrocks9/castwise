@@ -537,6 +537,15 @@
       box-shadow: 0 4px 12px rgba(0,0,0,0.2); flex-shrink: 0;
     }
     .nav-center-icon svg { stroke: #fff !important; stroke-width: 2; }
+    #nav-nearby { padding: 0; }
+    #nav-nearby .nav-center-icon {
+      width: 100%; max-width: 56px; height: 100%;
+      flex-direction: column; gap: 2px;
+      border-radius: 14px;
+      font-size: 10px; font-weight: 600;
+      letter-spacing: .03em;
+    }
+    #nav-nearby .nav-center-icon svg { width: 20px; height: 20px; }
 
     /* ── Nearby Lakes Menu ── */
     #nearby-menu {
@@ -1499,8 +1508,8 @@
           <path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"/>
           <circle cx="12" cy="10" r="2.5"/>
         </svg>
+        <span>Nearby</span>
       </div>
-      Nearby
     </button>
     <button class="nav-btn" id="nav-fish" onclick="switchTab('fish')">
       <svg viewBox="0 0 24 24"><path d="M6.5 12c.94-3.46 4.96-6 9.5-6 3.07 0 5.61 1.15 7 3l-4 3 4 3c-1.39 1.85-3.93 3-7 3-4.54 0-8.56-2.54-9.5-6Z"/><path d="M18 12h.01"/><path d="M2 16c1.1-1.5 1.1-6.5 0-8"/><path d="M6.5 12h-3"/></svg>
