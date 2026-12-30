@@ -920,6 +920,18 @@
     </div>
   </div>
 
+  <!-- Nearby Lake Action (log that you're here) -->
+  <div id="nearby-lake-action" style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 5250; background: rgba(0,0,0,0.6); display: none; align-items: center; justify-content: center; padding: 20px; backdrop-filter: blur(2px);" onclick="if(event.target === this) closeNearbyLakeAction()">
+    <div class="auth-modal-content" style="max-width: 340px;">
+      <button class="modal-close" onclick="closeNearbyLakeAction()">✕</button>
+      <div class="card-title" id="nearby-action-title">Lake</div>
+      <div id="nearby-action-sub" style="font-size: 13px; color: var(--text3); margin-top: 4px;"></div>
+      <div id="nearby-action-status" style="font-size: 13px; margin-top: 12px;"></div>
+      <button class="btn btn-primary" id="nearby-action-btn" style="width: 100%; margin-top: 16px;" onclick="confirmNearbyLakeLog()">Log here</button>
+      <button class="btn" style="width: 100%; margin-top: 8px;" onclick="closeNearbyLakeAction()">Cancel</button>
+    </div>
+  </div>
+
   <!-- Friend Action Modal -->
   <div id="friend-action-modal" style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 5200; background: rgba(0,0,0,0.6); display: none; align-items: center; justify-content: center; padding: 20px; backdrop-filter: blur(2px);" onclick="if(event.target === this) closeFriendActionModal()">
     <div class="auth-modal-content">
@@ -2628,11 +2640,103 @@ function openNearbyMenu() {
 function closeNearbyMenu() {
   const menu = document.getElementById('nearby-menu');
   if (menu) menu.style.display = 'none';
+  closeNearbyLakeAction();
+}
+
+// ── "I'm at this lake" state (local device + account) ────────────────────────
+const ACTIVE_LAKE_KEY = 'castwise_active_lake';
+let nearbySelectedLake = null;
+
+function getLocalActiveLake() {
+  try { return JSON.parse(localStorage.getItem(ACTIVE_LAKE_KEY)); } catch { return null; }
+}
+
+function setLocalActiveLake(name, lat, lon) {
+  try {
+    localStorage.setItem(ACTIVE_LAKE_KEY, JSON.stringify({ name, lat: lat ?? null, lon: lon ?? null, at: Date.now() }));
+  } catch {}
+}
+
+function clearLocalActiveLake() {
+  try { localStorage.removeItem(ACTIVE_LAKE_KEY); } catch {}
+}
+
+function isAtLake(lakeName) {
+  if (authData && authData.activeLake === lakeName) return true;
+  const local = getLocalActiveLake();
+  return !!local && local.name === lakeName;
 }
 
 function openNearbyLake(lakeName) {
-  closeNearbyMenu();
-  switchTab('lakes');
+  const lk = (appData?.lakes || []).find(l => l.name === lakeName);
+  if (!lk) return;
+  nearbySelectedLake = lk;
+  renderNearbyLakeAction();
+  const modal = document.getElementById('nearby-lake-action');
+  if (modal) modal.style.display = 'flex';
+}
+
+function closeNearbyLakeAction() {
+  const modal = document.getElementById('nearby-lake-action');
+  if (modal) modal.style.display = 'none';
+  nearbySelectedLake = null;
+}
+
+function renderNearbyLakeAction() {
+  const lk = nearbySelectedLake;
+  if (!lk) return;
+  const rec = getDBRecord(lk.name);
+  const displayName = rec?.confirmed?.localName || rec?.pending?.localName || lk.name;
+  const noFish = isNoFish(lk.name);
+  const here = isAtLake(lk.name);
+
+  const title = document.getElementById('nearby-action-title');
+  const sub = document.getElementById('nearby-action-sub');
+  const status = document.getElementById('nearby-action-status');
+  const btn = document.getElementById('nearby-action-btn');
+  if (title) title.textContent = displayName;
+  if (sub) sub.textContent = `${lk.dist} mi away · ${lk.type || 'lake'}`;
+  if (status) status.textContent = noFish
+    ? '🚫 This water is marked as not open for public fishing.'
+    : here
+      ? '📍 You are logged at this lake.'
+      : 'Log that you are at this lake.';
+  if (btn) {
+    btn.disabled = noFish;
+    btn.textContent = here ? 'Check out' : 'Log here';
+    btn.style.background = here ? 'var(--red-dark)' : 'var(--green)';
+    btn.style.borderColor = here ? 'var(--red-dark)' : 'var(--green)';
+  }
+}
+
+async function confirmNearbyLakeLog() {
+  const lk = nearbySelectedLake;
+  if (!lk) return;
+  const btn = document.getElementById('nearby-action-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+
+  if (isAtLake(lk.name)) {
+    // Check out
+    if (authData) {
+      await logIntoLake(lk.name);
+    } else {
+      clearLocalActiveLake();
+      showToast(`Checked out of ${lk.name}`);
+    }
+  } else {
+    // Log that you are here
+    setLocalActiveLake(lk.name, lk.lat, lk.lon);
+    if (authData) {
+      const ok = await logIntoLake(lk.name);
+      if (!ok) showToast(`Logged at ${lk.name} (saved on this device)`);
+    } else {
+      showToast(`Logged at ${lk.name} (saved on this device)`);
+    }
+  }
+
+  closeNearbyLakeAction();
+  if (appData?.lakes) renderLakes();
+  if (isNearbyMenuOpen()) renderNearbyMenu();
 }
 
 function renderNearbyMenu() {
@@ -2667,13 +2771,14 @@ function renderNearbyMenu() {
     const rec = getDBRecord(lk.name);
     const displayName = rec?.confirmed?.localName || rec?.pending?.localName || lk.name;
     const noFish = isNoFish(lk.name);
-    const emoji = noFish ? '🚫' : (userFavorites.has(lk.name) ? '⭐' : '🎣');
+    const here = isAtLake(lk.name);
+    const emoji = noFish ? '🚫' : here ? '📍' : (userFavorites.has(lk.name) ? '⭐' : '🎣');
     const safeName = lk.name.replace(/'/g, "\\'");
     return `
       <div class="nearby-lake-item" onclick="openNearbyLake('${safeName}')">
         <div class="friend-icon" style="background:var(--green-light); color:var(--green); font-size:16px; border-radius:12px;">${emoji}</div>
         <div class="friend-info">
-          <div class="friend-name">${displayName}</div>
+          <div class="friend-name">${displayName}${here ? ' <span style="font-size:11px;color:var(--green);font-weight:600">· You\'re here</span>' : ''}</div>
           <div class="friend-status">${lk.dist} mi away · ${lk.type || 'lake'}${noFish ? ' · no fishing' : ''}</div>
           <div class="friend-status" style="margin-top:2px;">${topFish}</div>
         </div>
@@ -3673,7 +3778,7 @@ function handleSignOut() {
 }
 
 async function logIntoLake(lakeName) {
-  if (!authData) return;
+  if (!authData) return false;
   try {
     const res = await fetch(`${WORKER_URL}/log-lake`, {
       method: 'POST',
@@ -3688,14 +3793,25 @@ async function logIntoLake(lakeName) {
     if (res.ok) {
       authData.activeLake = data.activeLake;
       localStorage.setItem('castwise_auth', JSON.stringify(authData));
+
+      // Keep the device copy in sync with the account
+      if (data.activeLake) {
+        const lk = (appData?.lakes || []).find(l => l.name === data.activeLake);
+        setLocalActiveLake(data.activeLake, lk?.lat, lk?.lon);
+      } else {
+        clearLocalActiveLake();
+      }
       
       // Refresh DB and UI
-      loadLakeDB().then(() => {
-        renderLakes();
-        showToast(data.activeLake ? `Logged into ${lakeName}!` : `Checked out of ${lakeName}`);
-      });
+      await loadLakeDB();
+      renderLakes();
+      if (isNearbyMenuOpen()) renderNearbyMenu();
+      if (document.getElementById('nearby-lake-action')?.style.display === 'flex') renderNearbyLakeAction();
+      showToast(data.activeLake ? `Logged into ${lakeName}!` : `Checked out of ${lakeName}`);
+      return true;
     }
-  } catch (e) { console.error(e); }
+    return false;
+  } catch (e) { console.error(e); return false; }
 }
 
 // ── Haversine distance (miles) ────────────────────────────────────────────────
