@@ -542,6 +542,7 @@
       width: 100%; max-width: 56px; height: 100%;
       box-sizing: border-box;
       border: 1px solid var(--green-dark);
+      box-shadow: 0 0 0 2px var(--bg);
       flex-direction: column; gap: 2px;
       border-radius: 14px;
       font-size: 10px; font-weight: 600;
@@ -557,7 +558,7 @@
       backdrop-filter: blur(2px);
     }
     .nearby-panel {
-      width: 100%; max-width: 480px; max-height: 85vh;
+      width: 100%; max-width: 480px; height: 50vh; max-height: 50vh;
       display: flex; flex-direction: column;
       border-radius: var(--radius-lg) var(--radius-lg) 0 0;
       padding: 24px 20px calc(20px + env(safe-area-inset-bottom));
@@ -910,7 +911,7 @@
   <div id="nearby-menu" onclick="if(event.target === this) closeNearbyMenu()">
     <div class="auth-modal-content nearby-panel">
       <button class="modal-close" onclick="closeNearbyMenu()">✕</button>
-      <div class="card-title">Nearby Lakes</div>
+      <div class="card-title">What lake are you at?</div>
 
       <div class="loc-wrap" style="margin-bottom: 12px;">
         <div class="loc-bar">
@@ -1510,7 +1511,7 @@
           <path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"/>
           <circle cx="12" cy="10" r="2.5"/>
         </svg>
-        <span>Nearby</span>
+        <span>I'm here</span>
       </div>
     </button>
     <button class="nav-btn" id="nav-fish" onclick="switchTab('fish')">
