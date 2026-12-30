@@ -530,6 +530,37 @@
     .nav-btn.active svg { stroke: var(--text); }
     .nav-btn svg { stroke: var(--text3); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: stroke .15s; }
     .nav-btn svg.fill-svg { fill: currentColor; stroke: none !important; }
+    .nav-center-icon {
+      width: 36px; height: 36px; border-radius: 12px;
+      background: var(--green); color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2); flex-shrink: 0;
+    }
+    .nav-center-icon svg { stroke: #fff !important; stroke-width: 2; }
+
+    /* ── Nearby Lakes Menu ── */
+    #nearby-menu {
+      position: fixed; top: 0; left: 0; right: 0;
+      bottom: calc(56px + env(safe-area-inset-bottom));
+      z-index: 5100;
+      display: none; padding: 10px;
+      box-sizing: border-box;
+    }
+    .nearby-panel {
+      width: 100%; max-width: none; height: 100%; max-height: none;
+      box-sizing: border-box;
+      display: flex; flex-direction: column;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      padding: calc(20px + env(safe-area-inset-top)) 20px 20px;
+      overflow: hidden;
+    }
+    #nearby-lakes-list { flex: 1; min-height: 0; overflow-y: auto; margin-top: 4px; }
+    .nearby-lake-item {
+      display: flex; align-items: center; gap: 12px; padding: 12px;
+      background: var(--bg2); border-radius: var(--radius); cursor: pointer;
+    }
+    .nearby-lake-item:active { opacity: 0.7; }
 
     /* ── Tab panels ── */
     .tab-panel { display: none; }
@@ -865,6 +896,27 @@
       <div id="lake-share-list" class="friends-list" style="max-height: 300px; overflow-y: auto;">
         <!-- Filled by JS -->
       </div>
+    </div>
+  </div>
+
+  <!-- Nearby Lakes Menu -->
+  <div id="nearby-menu" onclick="if(event.target === this) closeNearbyMenu()">
+    <div class="auth-modal-content nearby-panel">
+      <button class="modal-close" onclick="closeNearbyMenu()">✕</button>
+      <div class="card-title">Nearby Lakes</div>
+
+      <div class="loc-wrap" style="margin-bottom: 12px;">
+        <div class="loc-bar">
+          <svg class="loc-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="8" cy="7" r="3"/><path d="M8 2C5.24 2 3 4.24 3 7c0 4 5 8 5 8s5-4 5-8c0-2.76-2.24-5-5-5z"/>
+          </svg>
+          <input type="text" id="nearbyLocIn" class="loc-in" placeholder="City, state or zip — press Enter" autocomplete="off" />
+        </div>
+        <button class="btn btn-gps" title="Use my location">🛰️</button>
+      </div>
+
+      <div id="nearby-loc-label" style="font-size:12px; font-weight:600; color:var(--text3); text-transform:uppercase; margin-bottom:8px; display:none;"></div>
+      <div id="nearby-lakes-list" class="friends-list"></div>
     </div>
   </div>
 
@@ -1433,15 +1485,14 @@
       <svg viewBox="0 0 24 24"><path d="M3 17c3-3 5-5 9-5s6 2 9 5"/><path d="M3 11c3-3 5-5 9-5s6 2 9 5"/><line x1="12" y1="22" x2="12" y2="17"/></svg>
       Lakes
     </button>
-    <button class="nav-btn" onclick="showToast('Coming soon')">
-      <div style="background: var(--green); color: #fff; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0,0,0,0.2); flex-shrink: 0;">
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"/>
-          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
-          <line x1="12" y1="17" x2="12.01" y2="17"/>
+    <button class="nav-btn" id="nav-nearby" onclick="openNearbyMenu()">
+      <div class="nav-center-icon">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"/>
+          <circle cx="12" cy="10" r="2.5"/>
         </svg>
       </div>
-      ???
+      Nearby
     </button>
     <button class="nav-btn" id="nav-fish" onclick="switchTab('fish')">
       <svg viewBox="0 0 24 24"><path d="M6.5 12c.94-3.46 4.96-6 9.5-6 3.07 0 5.61 1.15 7 3l-4 3 4 3c-1.39 1.85-3.93 3-7 3-4.54 0-8.56-2.54-9.5-6Z"/><path d="M18 12h.01"/><path d="M2 16c1.1-1.5 1.1-6.5 0-8"/><path d="M6.5 12h-3"/></svg>
@@ -2526,6 +2577,108 @@ function openLakeShareModal() {
 
 function closeLakeShareModal() {
   document.getElementById('lake-share-modal').style.display = 'none';
+}
+
+// ── Nearby Lakes menu (center nav button) ────────────────────────────────────
+const LAST_LOCATION_KEY = 'castwise_last_location';
+
+function saveLastLocation(lat, lon, name, state) {
+  try { localStorage.setItem(LAST_LOCATION_KEY, JSON.stringify({ lat, lon, name, state })); } catch {}
+}
+
+function getLastLocation() {
+  try { return JSON.parse(localStorage.getItem(LAST_LOCATION_KEY)); } catch { return null; }
+}
+
+function isNearbyMenuOpen() {
+  const m = document.getElementById('nearby-menu');
+  return !!m && m.style.display === 'flex';
+}
+
+function openNearbyMenu() {
+  const menu = document.getElementById('nearby-menu');
+  const list = document.getElementById('nearby-lakes-list');
+  if (!menu || !list) return;
+  menu.style.display = 'flex';
+
+  // Already have a location from this session
+  if (appData && appData.userLat != null) {
+    renderNearbyMenu();
+    return;
+  }
+
+  // Auto-location setting is on: grab GPS
+  if (localStorage.getItem(AUTO_LOCATION_KEY) === 'true') {
+    list.innerHTML = '<div class="loading"><div class="spinner"></div>Getting GPS location…</div>';
+    if (!isLocationPending) getAndLoadLocation();
+    return;
+  }
+
+  // Use the last location this device used before
+  const last = getLastLocation();
+  if (last && last.lat != null && last.lon != null) {
+    list.innerHTML = '<div class="loading"><div class="spinner"></div>Finding nearby lakes…</div>';
+    loadData(last.lat, last.lon, last.name || 'Nearby', last.state || null);
+    return;
+  }
+
+  list.innerHTML = '<div class="empty" style="padding:24px 10px;text-align:center">🛰️ Tap the satellite for GPS, or enter a city / zip above.</div>';
+}
+
+function closeNearbyMenu() {
+  const menu = document.getElementById('nearby-menu');
+  if (menu) menu.style.display = 'none';
+}
+
+function openNearbyLake(lakeName) {
+  closeNearbyMenu();
+  switchTab('lakes');
+}
+
+function renderNearbyMenu() {
+  const list = document.getElementById('nearby-lakes-list');
+  const label = document.getElementById('nearby-loc-label');
+  const inp = document.getElementById('nearbyLocIn');
+  if (!list || !appData) return;
+
+  if (inp && appData.locName) inp.value = appData.locName;
+  if (label) {
+    if (appData.locName && appData.locName !== 'Nearby') {
+      label.textContent = 'Lakes near ' + appData.locName;
+      label.style.display = 'block';
+    } else {
+      label.style.display = 'none';
+    }
+  }
+
+  if (appData.lakes === null) {
+    list.innerHTML = '<div class="loading"><div class="spinner"></div>Finding nearby lakes…</div>';
+    return;
+  }
+  if (!appData.lakes || !appData.lakes.length) {
+    list.innerHTML = '<div class="empty">No named lakes or reservoirs found within ~35 miles.</div>';
+    return;
+  }
+
+  const d = appData.days[selectedDay];
+  const topFish = d.fish.slice(0, 3).map(f => f.name.split(' ').pop()).join(', ');
+
+  list.innerHTML = appData.lakes.map(lk => {
+    const rec = getDBRecord(lk.name);
+    const displayName = rec?.confirmed?.localName || rec?.pending?.localName || lk.name;
+    const noFish = isNoFish(lk.name);
+    const emoji = noFish ? '🚫' : (userFavorites.has(lk.name) ? '⭐' : '🎣');
+    const safeName = lk.name.replace(/'/g, "\\'");
+    return `
+      <div class="nearby-lake-item" onclick="openNearbyLake('${safeName}')">
+        <div class="friend-icon" style="background:var(--green-light); color:var(--green); font-size:16px; border-radius:12px;">${emoji}</div>
+        <div class="friend-info">
+          <div class="friend-name">${displayName}</div>
+          <div class="friend-status">${lk.dist} mi away · ${lk.type || 'lake'}${noFish ? ' · no fishing' : ''}</div>
+          <div class="friend-status" style="margin-top:2px;">${topFish}</div>
+        </div>
+      </div>`;
+  }).join('');
 }
 
 async function shareLake(lakeName) {
@@ -3820,9 +3973,11 @@ async function loadData(lat, lon, locName, state = null) {
     });
     // Render weather/solunar immediately — don't wait on lakes
     appData = { days, lakes: null, locName, userLat: lat, userLon: lon, state, inatFish: null };
+    saveLastLocation(lat, lon, locName, state);
     selectedDay = 0;
     render();
     if (currentTab === 'fish') renderFishTab();
+    if (isNearbyMenuOpen()) renderNearbyMenu();
 
     if (map && document.body.classList.contains('map-active')) {
       map.setView([lat, lon], 12);
@@ -3839,6 +3994,7 @@ async function loadData(lat, lon, locName, state = null) {
         appData.inatFish = inatFish.length > 0 ? inatFish : FISH.map(f => ({ common: f.name, sci: 'Estimated regional presence', photo: null }));
         renderLakes();
         if (currentTab === 'fish') renderFishTab();
+        if (isNearbyMenuOpen()) renderNearbyMenu();
 
         // Refresh Lake Share Modal if open
         if (document.getElementById('lake-share-modal').style.display === 'flex') {
@@ -3850,11 +4006,16 @@ async function loadData(lat, lon, locName, state = null) {
         appData.inatFish = appData.inatFish || FISH.map(f => ({ common: f.name, sci: 'Estimated regional presence', photo: null }));
         renderLakes();
         if (currentTab === 'fish') renderFishTab();
+        if (isNearbyMenuOpen()) renderNearbyMenu();
       }
     });
   } catch (e) {
     setContent(`<div class="err-msg">⚠️ ${e.message}. Check your connection and try again.</div>`);
     if (lakesTab) lakesTab.innerHTML = `<div class="err-msg">⚠️ ${e.message}. Check your connection and try again.</div>`;
+    if (isNearbyMenuOpen()) {
+      const nbList = document.getElementById('nearby-lakes-list');
+      if (nbList) nbList.innerHTML = `<div class="err-msg">⚠️ ${e.message}. Check your connection and try again.</div>`;
+    }
   }
 }
 
@@ -5709,6 +5870,12 @@ function getAndLoadLocation() {
     shareList.innerHTML = gpsLoadingHTML;
   }
 
+  // Show progress in Nearby menu if open
+  if (isNearbyMenuOpen()) {
+    const nbList = document.getElementById('nearby-lakes-list');
+    if (nbList) nbList.innerHTML = gpsLoadingHTML;
+  }
+
   let isDone = false;
 
   const finish = () => {
@@ -5753,6 +5920,12 @@ function getAndLoadLocation() {
     const shareList = document.getElementById('lake-share-list');
     if (shareList && document.getElementById('lake-share-modal').style.display === 'flex') {
       shareList.innerHTML = msg;
+    }
+
+    // Show error in Nearby menu if open
+    if (isNearbyMenuOpen()) {
+      const nbList = document.getElementById('nearby-lakes-list');
+      if (nbList) nbList.innerHTML = msg;
     }
 
     // Only disable auto-location if permission was explicitly denied, otherwise allow retry on next load
@@ -5818,6 +5991,12 @@ document.addEventListener('keydown', async e => {
     const shareList = document.getElementById('lake-share-list');
     if (shareList && document.getElementById('lake-share-modal').style.display === 'flex') {
       shareList.innerHTML = msg;
+    }
+
+    // Show error in Nearby menu if open
+    if (isNearbyMenuOpen()) {
+      const nbList = document.getElementById('nearby-lakes-list');
+      if (nbList) nbList.innerHTML = msg;
     }
   }
 });
