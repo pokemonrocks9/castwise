@@ -2209,6 +2209,10 @@ function renderAccountSection() {
   const visibilitySelect = document.getElementById('visibilitySelect');
   if (!headerZone) return;
 
+  // The Nearby log button needs an account. Guests see 4 nav buttons.
+  const nearbyNavBtn = document.getElementById('nav-nearby');
+  if (nearbyNavBtn) nearbyNavBtn.style.display = authData ? '' : 'none';
+
   if (authData) {
     const displayIconId = authData.iconId || 0;
     
@@ -2677,28 +2681,30 @@ function closeNearbyMenu() {
   hideNearbyMenu();
 }
 
-// ── "I'm at this lake" state (local device + account) ────────────────────────
-const ACTIVE_LAKE_KEY = 'castwise_active_lake';
+// ── "I'm at this lake" state (from the account backend only) ─────────────────
 let nearbySelectedLake = null;
-
-function getLocalActiveLake() {
-  try { return JSON.parse(localStorage.getItem(ACTIVE_LAKE_KEY)); } catch { return null; }
-}
-
-function setLocalActiveLake(name, lat, lon) {
-  try {
-    localStorage.setItem(ACTIVE_LAKE_KEY, JSON.stringify({ name, lat: lat ?? null, lon: lon ?? null, at: Date.now() }));
-  } catch {}
-}
-
-function clearLocalActiveLake() {
-  try { localStorage.removeItem(ACTIVE_LAKE_KEY); } catch {}
-}
+// Remove the old device-only copy so it cannot be stale
+try { localStorage.removeItem('castwise_active_lake'); } catch {}
 
 function isAtLake(lakeName) {
-  if (authData && authData.activeLake === lakeName) return true;
-  const local = getLocalActiveLake();
-  return !!local && local.name === lakeName;
+  return !!(authData && authData.activeLake === lakeName);
+}
+
+// The backend clears logs older than 24h when /db is fetched. Match the
+// account to that list so a stale login cannot show an old lake.
+async function syncActiveLakeFromDB() {
+  if (!authData || !authData.activeLake) return;
+  try {
+    await lakeDBReady;
+    const users = lakeDB[authData.activeLake]?.activeUsers || [];
+    if (!users.includes(authData.username)) {
+      authData.activeLake = null;
+      localStorage.setItem('castwise_auth', JSON.stringify(authData));
+      if (appData?.lakes) renderLakes();
+      if (isNearbyMenuOpen()) renderNearbyMenu();
+      if (document.getElementById('nearby-lake-action')?.style.display === 'flex') renderNearbyLakeAction();
+    }
+  } catch {}
 }
 
 function openNearbyLake(lakeName) {
@@ -2735,41 +2741,37 @@ function renderNearbyLakeAction() {
   if (sub) sub.textContent = `${lk.dist} mi away · ${lk.type || 'lake'}`;
   if (status) status.textContent = noFish
     ? '🚫 This water is marked as not open for public fishing.'
-    : here
-      ? '📍 You are logged at this lake.'
-      : 'Log that you are at this lake.';
+    : !authData
+      ? 'Sign in to log that you are at a lake.'
+      : here
+        ? '📍 You are logged at this lake.'
+        : 'Log that you are at this lake.';
   if (btn) {
     btn.disabled = noFish;
-    btn.textContent = here ? 'Check out' : 'Log here';
-    btn.style.background = here ? 'var(--red-dark)' : 'var(--green)';
-    btn.style.borderColor = here ? 'var(--red-dark)' : 'var(--green)';
+    btn.textContent = !authData ? 'Sign In' : (here ? 'Check out' : 'Log here');
+    const red = here && authData;
+    btn.style.background = red ? 'var(--red-dark)' : 'var(--green)';
+    btn.style.borderColor = red ? 'var(--red-dark)' : 'var(--green)';
   }
 }
 
 async function confirmNearbyLakeLog() {
   const lk = nearbySelectedLake;
   if (!lk) return;
+
+  if (!authData) {
+    hideNearbyLakeAction();
+    closeNearbyMenu();
+    openAuthModal();
+    return;
+  }
+
   const btn = document.getElementById('nearby-action-btn');
   if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
 
-  if (isAtLake(lk.name)) {
-    // Check out
-    if (authData) {
-      await logIntoLake(lk.name);
-    } else {
-      clearLocalActiveLake();
-      showToast(`Checked out of ${lk.name}`);
-    }
-  } else {
-    // Log that you are here
-    setLocalActiveLake(lk.name, lk.lat, lk.lon);
-    if (authData) {
-      const ok = await logIntoLake(lk.name);
-      if (!ok) showToast(`Logged at ${lk.name} (saved on this device)`);
-    } else {
-      showToast(`Logged at ${lk.name} (saved on this device)`);
-    }
-  }
+  // The backend toggles the same lake off, or logs the new lake
+  const ok = await logIntoLake(lk.name);
+  if (!ok) showToast('Could not update your lake. Check your connection.');
 
   closeNearbyLakeAction();
   if (appData?.lakes) renderLakes();
@@ -3830,14 +3832,6 @@ async function logIntoLake(lakeName) {
     if (res.ok) {
       authData.activeLake = data.activeLake;
       localStorage.setItem('castwise_auth', JSON.stringify(authData));
-
-      // Keep the device copy in sync with the account
-      if (data.activeLake) {
-        const lk = (appData?.lakes || []).find(l => l.name === data.activeLake);
-        setLocalActiveLake(data.activeLake, lk?.lat, lk?.lon);
-      } else {
-        clearLocalActiveLake();
-      }
       
       // Refresh DB and UI
       await loadLakeDB();
@@ -6212,6 +6206,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   renderAccountSection();
   handleInitialRouting();
+  syncActiveLakeFromDB();
 });
 
 loadCommunityLakes();
