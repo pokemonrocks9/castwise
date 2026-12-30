@@ -1159,6 +1159,10 @@
     </button>
   </div>
 
+  <div id="tab-here" class="tab-panel">
+    <div id="here-tab-content"></div>
+  </div>
+
   <div id="tab-fish" class="tab-panel">
     <div id="fish-search-wrap" style="padding: 16px 16px 0; display: none;">
       <div class="loc-bar">
@@ -1555,7 +1559,8 @@ function switchTab(tab, pushHistory = true) {
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + tab)?.classList.add('active');
-  document.getElementById('nav-' + tab)?.classList.add('active');
+  const navId = tab === 'here' ? 'nav-nearby' : 'nav-' + tab;
+  document.getElementById(navId)?.classList.add('active');
 
   // Push history so back button works
   if (pushHistory) {
@@ -1569,6 +1574,9 @@ function switchTab(tab, pushHistory = true) {
 
   // If switching to fish and we have data
   if (tab === 'fish' && appData) renderFishTab();
+
+  // The "You're at" lake tab
+  if (tab === 'here') renderHereTab();
 }
 
 // Handle back button / swipe back
@@ -1734,7 +1742,7 @@ async function handleInitialRouting() {
     _initTab = 'solunar'; // Keep background on solunar
     const friendName = _hash.replace('chat-', '');
     startChat(friendName);
-  } else if (['solunar','lakes','fish','tackle','settings'].includes(_hash)) {
+  } else if (['solunar','lakes','here','fish','tackle','settings'].includes(_hash)) {
     _initTab = _hash;
   }
 
@@ -2201,8 +2209,7 @@ function renderAccountSection() {
   if (!headerZone) return;
 
   // The Nearby log button needs an account. Guests see 4 nav buttons.
-  const nearbyNavBtn = document.getElementById('nav-nearby');
-  if (nearbyNavBtn) nearbyNavBtn.style.display = authData ? '' : 'none';
+  updateNearbyNavButton();
 
   if (authData) {
     const displayIconId = authData.iconId || 0;
@@ -2681,6 +2688,87 @@ function isAtLake(lakeName) {
   return !!(authData && authData.activeLake === lakeName);
 }
 
+// Bottom middle button: pin (open the lake picker) or log book (open the lake tab)
+function handleNearbyNavClick() {
+  if (authData && authData.activeLake) switchTab('here');
+  else openNearbyMenu();
+}
+
+const PIN_NAV_SVG = '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+const LOG_NAV_SVG = '<svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>';
+
+function updateNearbyNavButton() {
+  const btn = document.getElementById('nav-nearby');
+  if (!btn) return;
+  btn.style.display = authData ? '' : 'none';
+  const atLake = !!(authData && authData.activeLake);
+
+  if (atLake) {
+    btn.innerHTML = LOG_NAV_SVG + '<span>Log</span>';
+  } else {
+    btn.innerHTML = PIN_NAV_SVG + "<span>I'm here</span>";
+  }
+  btn.onclick = handleNearbyNavClick;
+
+  // If the lake log ends while on that tab, leave it
+  if (currentTab === 'here' && !atLake) {
+    switchTab('lakes', false);
+    history.replaceState({ tab: 'lakes' }, '', '#lakes');
+  } else if (currentTab === 'here') {
+    renderHereTab();
+  }
+}
+
+function renderHereTab() {
+  const el = document.getElementById('here-tab-content');
+  if (!el) return;
+  if (!authData || !authData.activeLake) {
+    el.innerHTML = '<div class="empty" style="padding:40px 20px;font-size:14px;text-align:center">You are not logged at a lake.</div>';
+    return;
+  }
+
+  const lakeName = authData.activeLake;
+  const rec = getDBRecord(lakeName);
+  const dbEntry = getDBEntry(lakeName);
+  const displayName = rec?.confirmed?.localName || rec?.pending?.localName || lakeName;
+  const officialName = displayName !== lakeName ? lakeName : null;
+  const noFish = isNoFish(lakeName);
+  const lk = (appData?.lakes || []).find(l => l.name === lakeName);
+  const activeUsers = rec?.activeUsers || [];
+  const hereCount = rec?.activeCount ?? activeUsers.length;
+  const friendsHereCount = activeUsers.filter(u => friendsList.some(f => f.username === u)).length;
+  const d = appData?.days?.[selectedDay];
+  const topFish = d?.fish?.slice(0, 3).map(f => f.name.split(' ').pop()).join(', ');
+  const distText = lk ? `${lk.dist} mi away · ` : '';
+  const lakeType = lk?.type || rec?.type || dbEntry?.accessType || 'lake';
+
+  const hereTag = hereCount > 0
+    ? `<span class="tag" style="background:${friendsHereCount > 0 ? 'var(--green)' : 'var(--blue-mid)'}; color:#fff; font-weight:700;">${friendsHereCount > 0 ? friendsHereCount + (friendsHereCount === 1 ? ' friend' : ' friends') : hereCount + ' here'}</span>`
+    : '';
+
+  const safeName = lakeName.replace(/'/g, "\\'");
+
+  el.innerHTML = `
+    <div class="card" style="margin-top:16px;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text3);">You're at</div>
+      <div style="font-size:24px;font-weight:700;margin-top:4px;">${displayName}</div>
+      ${officialName ? `<div style="font-size:12px;color:var(--text3);margin-top:2px;">${officialName}</div>` : ''}
+      <div style="font-size:13px;color:var(--text2);margin-top:6px;">${distText}${lakeType}</div>
+      <div class="tags" style="margin-top:10px;">
+        ${topFish ? `<span class="tag tag-fish">${topFish}</span>` : ''}
+        ${hereTag}
+      </div>
+    </div>
+    <div class="card" style="margin-top:12px;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text3);margin-bottom:8px;">Lake info</div>
+      <div class="db-section">
+        ${noFish ? '<div style="font-size:13px;color:var(--red-dark);font-weight:500">🚫 This water is marked as not open for public fishing.</div>' : lakeDBCard(lakeName, rec || undefined)}
+      </div>
+    </div>
+    <button class="btn" style="width:100%;margin-top:12px;color:#fff;background:var(--red-dark);border-color:var(--red-dark);" onclick="logIntoLake('${safeName}')">Check out</button>
+  `;
+}
+
 // The backend clears logs older than 24h when /db is fetched. Match the
 // account to that list so a stale login cannot show an old lake.
 async function syncActiveLakeFromDB() {
@@ -2691,6 +2779,7 @@ async function syncActiveLakeFromDB() {
     if (!users.includes(authData.username)) {
       authData.activeLake = null;
       localStorage.setItem('castwise_auth', JSON.stringify(authData));
+      updateNearbyNavButton();
       if (appData?.lakes) renderLakes();
       if (isNearbyMenuOpen()) renderNearbyMenu();
       if (document.getElementById('nearby-lake-action')?.style.display === 'flex') renderNearbyLakeAction();
@@ -3827,6 +3916,7 @@ async function logIntoLake(lakeName) {
       // Refresh DB and UI
       await loadLakeDB();
       renderLakes();
+      updateNearbyNavButton();
       if (isNearbyMenuOpen()) renderNearbyMenu();
       if (document.getElementById('nearby-lake-action')?.style.display === 'flex') renderNearbyLakeAction();
       showToast(data.activeLake ? `Logged into ${lakeName}!` : `Checked out of ${lakeName}`);
@@ -6198,6 +6288,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderAccountSection();
   handleInitialRouting();
   syncActiveLakeFromDB();
+  lakeDBReady.then(() => { if (currentTab === 'here') renderHereTab(); });
 });
 
 loadCommunityLakes();
