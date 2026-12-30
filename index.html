@@ -540,20 +540,16 @@
 
     /* ── Nearby Lakes Menu ── */
     #nearby-menu {
-      position: fixed; top: 0; left: 0; right: 0;
-      bottom: calc(56px + env(safe-area-inset-bottom));
-      z-index: 5100;
-      display: none; padding: 10px;
-      box-sizing: border-box;
+      position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 5100; background: rgba(0,0,0,0.6);
+      display: none; align-items: flex-end; justify-content: center;
+      backdrop-filter: blur(2px);
     }
     .nearby-panel {
-      width: 100%; max-width: none; height: 100%; max-height: none;
-      box-sizing: border-box;
+      width: 100%; max-width: 480px; max-height: 85vh;
       display: flex; flex-direction: column;
-      border-radius: var(--radius-lg);
-      border: 1px solid var(--border);
-      padding: calc(20px + env(safe-area-inset-top)) 20px 20px;
-      overflow: hidden;
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      padding: 24px 20px calc(20px + env(safe-area-inset-bottom));
     }
     #nearby-lakes-list { flex: 1; min-height: 0; overflow-y: auto; margin-top: 4px; }
     .nearby-lake-item {
@@ -1664,6 +1660,27 @@ window.addEventListener('popstate', e => {
     renderOwnerControls();
   }
 
+  // Nearby menu (bottom sheet) and its lake action menu
+  const nearbyMenuEl = document.getElementById('nearby-menu');
+  if (sub !== 'nearby' && sub !== 'nearby-lake') {
+    hideNearbyMenu();
+  } else if (sub === 'nearby') {
+    hideNearbyLakeAction();
+    if (nearbyMenuEl) nearbyMenuEl.style.display = 'flex';
+    renderNearbyMenu();
+  } else {
+    if (nearbyMenuEl) nearbyMenuEl.style.display = 'flex';
+    const nlk = (appData?.lakes || []).find(l => l.name === e.state?.lake);
+    if (nlk) {
+      nearbySelectedLake = nlk;
+      renderNearbyLakeAction();
+      const act = document.getElementById('nearby-lake-action');
+      if (act) act.style.display = 'flex';
+    } else {
+      hideNearbyLakeAction();
+    }
+  }
+
   if (sub === 'map') openMap(false);
 
   switchTab(tab, false);
@@ -2612,6 +2629,10 @@ function openNearbyMenu() {
   const list = document.getElementById('nearby-lakes-list');
   if (!menu || !list) return;
   menu.style.display = 'flex';
+  if (history.state?.sub !== 'nearby' && history.state?.sub !== 'nearby-lake') {
+    appNavigated = true;
+    history.pushState({ tab: currentTab, sub: 'nearby' }, '', '#nearby');
+  }
 
   // Already have a location from this session
   if (appData && appData.userLat != null) {
@@ -2637,10 +2658,23 @@ function openNearbyMenu() {
   list.innerHTML = '<div class="empty" style="padding:24px 10px;text-align:center">🛰️ Tap the satellite for GPS, or enter a city / zip above.</div>';
 }
 
-function closeNearbyMenu() {
+function hideNearbyLakeAction() {
+  const modal = document.getElementById('nearby-lake-action');
+  if (modal) modal.style.display = 'none';
+  nearbySelectedLake = null;
+}
+
+function hideNearbyMenu() {
   const menu = document.getElementById('nearby-menu');
   if (menu) menu.style.display = 'none';
-  closeNearbyLakeAction();
+  hideNearbyLakeAction();
+}
+
+function closeNearbyMenu() {
+  const sub = history.state?.sub;
+  if (sub === 'nearby') { history.back(); return; }
+  if (sub === 'nearby-lake') { history.go(-2); return; }
+  hideNearbyMenu();
 }
 
 // ── "I'm at this lake" state (local device + account) ────────────────────────
@@ -2674,12 +2708,15 @@ function openNearbyLake(lakeName) {
   renderNearbyLakeAction();
   const modal = document.getElementById('nearby-lake-action');
   if (modal) modal.style.display = 'flex';
+  if (history.state?.sub !== 'nearby-lake') {
+    appNavigated = true;
+    history.pushState({ tab: currentTab, sub: 'nearby-lake', lake: lk.name }, '', '#nearby-lake');
+  }
 }
 
 function closeNearbyLakeAction() {
-  const modal = document.getElementById('nearby-lake-action');
-  if (modal) modal.style.display = 'none';
-  nearbySelectedLake = null;
+  if (history.state?.sub === 'nearby-lake') { history.back(); return; }
+  hideNearbyLakeAction();
 }
 
 function renderNearbyLakeAction() {
